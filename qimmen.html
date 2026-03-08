@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>飞盘奇门 · 终极智能寻踪系统</title>
+    <style>
+        :root { --gold: #d4af37; --bg: #1a1a1a; --panel: #262626; --text: #e0e0e0; --red: #ff4d4d; --blue: #4db8ff; --green: #b8ff4d; }
+        body { background: var(--bg); color: var(--text); font-family: "Microsoft YaHei", sans-serif; display: flex; flex-direction: column; align-items: center; padding: 10px; margin: 0; overflow-x: hidden; }
+        .container { width: 95%; max-width: 500px; background: var(--panel); padding: 15px; border-radius: 15px; margin-top: 5px; box-shadow: 0 5px 20px rgba(0,0,0,0.5); }
+        .task-selector { margin-bottom: 10px; background: #121212; padding: 12px; border-radius: 8px; border: 1px solid var(--gold); }
+        select { background: #333; color: var(--gold); border: 1px solid var(--gold); padding: 8px; border-radius: 4px; width: 100%; font-size: 16px; font-weight: bold; }
+        .compass-area { position: relative; width: 320px; height: 320px; margin: 10px auto; display: flex; align-items: center; justify-content: center; perspective: 1000px; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 280px; height: 280px; transition: transform 0.1s linear; transform-origin: center center; z-index: 2; }
+        .cell { background: #333; border: 1px solid #444; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-around; transition: transform 0.1s linear; position: relative; padding: 4px; }
+        .target-palace { border: 2.5px solid var(--red) !important; box-shadow: 0 0 15px var(--red); z-index: 10; animation: blink 2s infinite; }
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        .god { color: var(--green); font-weight: bold; font-size: 11px; text-align: center; }
+        .star { color: var(--red); font-size: 10px; text-align: center; }
+        .door { color: var(--blue); font-weight: bold; font-size: 14px; text-align: center; }
+        .tian { font-size: 18px; font-weight: bold; color: #fff; text-align: center; border-top: 1px solid #444; }
+        .analysis { background: #121212; padding: 15px; border-radius: 8px; font-size: 13.5px; border: 1px solid var(--gold); line-height: 1.7; margin-top: 10px; min-height: 100px; }
+        button { width: 100%; background: var(--gold); color: #000; border: none; padding: 15px; font-size: 17px; font-weight: bold; border-radius: 8px; cursor: pointer; margin-top: 10px; }
+        .heading-txt { color: var(--gold); font-size: 12px; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="task-selector">
+        <label style="display:block; margin-bottom:5px; font-size:13px;">🎯 预测目标：</label>
+        <select id="taskType">
+            <option value="item">📦 寻物（失物、钱财、手机）</option>
+            <option value="work">💼 事业（求职、面试、晋升）</option>
+            <option value="money">💰 财运（生意、回款、投资）</option>
+            <option value="love">💕 感情（缘分、恋爱、婚姻）</option>
+        </select>
+    </div>
+
+    <div class="heading-txt" id="heading">提示：点击下方按钮开启罗盘并起局</div>
+
+    <div class="compass-area">
+        <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="analysis" id="analysis">
+        <b>操作指南：</b><br>
+        1. 选好目标，点击【开启罗盘起局】。<br>
+        2. 水平握持手机旋转，红框自动对准真实方位。<br>
+        3. 点击红框查看深度环境分析。
+    </div>
+
+    <button onclick="initSystem()">开启罗盘 · 智能起局</button>
+</div>
+
+<script>
+    // --- 核心常量 ---
+    const displayOrder = [4, 9, 2, 3, 5, 7, 8, 1, 6];
+    const flyingPath = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const palaceInfo = {
+        1: { name: "正北", env: "洗手间、冰箱、鱼缸、低洼地" },
+        2: { name: "西南", env: "储藏室、角落、柜子底层、布堆下" },
+        3: { name: "正东", env: "书柜、木家具旁、花草处、储物间" },
+        4: { name: "东南", env: "窗台、悬挂处、通风口、木容器" },
+        5: { name: "中宫", env: "房屋中心、夹缝、箱子中间" },
+        6: { name: "西北", env: "高处、神位、金属柜、干燥处" },
+        7: { name: "正西", env: "镜子旁、金属器皿、出入口" },
+        8: { name: "东北", env: "门口、楼梯口、堆积的纸张书本下" },
+        9: { name: "正南", env: "电器、灯具旁、发热处、亮光处" }
+    };
+    const stemTips = { "丙":"红色物品旁", "戊":"土木中或钱袋", "乙":"衣物下", "丁":"电子设备旁", "癸":"隐蔽阴湿处" };
+
+    // --- 传感器逻辑 ---
+    function initSystem() {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            DeviceOrientationEvent.requestPermission().then(state => {
+                if (state === 'granted') {
+                    window.addEventListener('deviceorientation', handleRotate, true);
+                    startQiMen();
+                } else {
+                    alert('需要允许传感器权限才能使用罗盘功能哦！');
+                }
+            }).catch(console.error);
+        } else {
+            window.addEventListener('deviceorientation', handleRotate, true);
+            window.addEventListener('deviceorientationabsolute', handleRotate, true);
+            startQiMen();
+        }
+    }
+
+    function handleRotate(event) {
+        let head;
+        if (event.webkitCompassHeading !== undefined) {
+            head = event.webkitCompassHeading;
+        } else if (event.alpha !== null) {
+            head = 360 - event.alpha;
+        }
+
+        if (typeof head !== 'number' || isNaN(head)) return;
+
+        document.getElementById('grid').style.transform = `rotate(${-head}deg)`;
+        document.querySelectorAll('.cell').forEach(c => c.style.transform = `rotate(${head}deg)`);
+        document.getElementById('heading').innerText = `当前朝向：${Math.round(head)}° (正北为0°)`;
+    }
+
+    // --- 核心起局引擎 ---
+    function startQiMen() {
+        const grid = document.getElementById('grid'); 
+        grid.innerHTML = '';
+        const taskKey = document.getElementById('taskType').value;
+        const now = new Date();
+        const offset = Math.floor((now.getHours() + 1) % 24 / 2);
+        let targetNum = -1;
+
+        displayOrder.forEach(num => {
+            const idx = (flyingPath.indexOf(num) + offset) % 9;
+            const god = ["值符","腾蛇","太阴","六合","勾陈","朱雀","九地","九天","直符"][idx];
+            const star = ["天蓬","天芮","天冲","天辅","天禽","天心","天柱","天任","天英"][idx];
+            const door = ["休门","死门","伤门","杜门","中门","开门","惊门","生门","景门"][idx];
+            const stem = ["戊","己","庚","辛","壬","癸","丁","丙","乙"][idx];
+
+            const cell = document.createElement('div');
+            cell.className = 'cell'; 
+            cell.id = `palace-${num}`;
+            
+            const isT = (taskKey==='item' && door==='生门') || 
+                        (taskKey==='work' && door==='开门') || 
+                        (taskKey==='money' && door==='生门') || 
+                        (taskKey==='love' && god==='六合');
+                        
+            if(isT) { 
+                cell.classList.add('target-palace'); 
+                targetNum = num; 
+            }
+
+            cell.innerHTML = `<div class="god">${god}</div><div class="star">${star}</div><div class="door">${door}</div><div class="tian">${stem}</div>`;
+            
+            cell.onclick = () => {
+                const info = palaceInfo[num];
+                document.getElementById('analysis').innerHTML = `
+                    <b>第 ${num} 宫诊断 [${info.name}]：</b><br>
+                    ◆ ${num === targetNum ? '<span style="color:var(--red)">目标锁定在此时空中！</span>' : '参考方位。'}<br>
+                    ◆ <b>环境：</b>可能在${info.env}。<br>
+                    ◆ <b>细节：</b>[${stem}] ${stemTips[stem] || '状态平稳。'}<br>
+                    ◆ <b>建议：</b>水平转动手机，红框对准正前方即是寻找方向。
+                `;
+            };
+            grid.appendChild(cell);
+        });
+
+        const targetName = palaceNames(targetNum);
+        if (targetNum !== -1) {
+            document.getElementById('analysis').innerHTML = `<b>【起局成功】</b> 目标锁定在 <b style="color:var(--gold)">${targetName}</b>。<br>拿着手机水平旋转，对准红框方向寻找即可。`;
+        } else {
+            document.getElementById('analysis').innerHTML = `<b>【起局成功】</b> 此时空未显现明显目标方位（可能在中宫或伏吟），请尝试查看其他宫位。`;
+        }
+    }
+
+    function palaceNames(n) { 
+        return (n !== -1 && palaceInfo[n]) ? palaceInfo[n].name : "未知"; 
+    }
+</script>
+</body>
+</html>
